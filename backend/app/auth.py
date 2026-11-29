@@ -6,8 +6,9 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from backend.app.config import SUPABASE_URL
 from backend.app.db import get_db
+from backend.app.models.app_user import AppUser
 from backend.app.services.allowed_email import is_email_allowed
-from backend.app.services.app_user import get_or_create_app_user
+from backend.app.services.app_user import get_app_user, get_or_create_app_user
 
 SUPABASE_ISSUER = f"{SUPABASE_URL}/auth/v1"
 
@@ -54,29 +55,28 @@ def full_name_from(payload: dict) -> str | None:
     tidied = " ".join(full_name.split()) if isinstance(full_name, str) else ""
     return tidied or None
 
-# the token's email, lowercased like every email the app stores, or "" when it has none. The token's, not
+# the token's email, trimmed and lowercased like every email the app stores, or "" when it has none. Like a full
+# name, one that isn't text counts as missing, and so does one that's only whitespace. The token's, not
 # app_users.email: the token is what Supabase just vouched for
 def email_from(payload: dict) -> str:
-    return (payload.get("email") or "").lower()
+    email = payload.get("email")
+    return email.strip().lower() if isinstance(email, str) else ""
 
-# the end of both sign-in checks, once one has let the person through: their app_users row, then the Suspended
-# refusal. Both checks end here, so they can't drift apart on either. email is email_from(payload)
-def signed_in_user(db: Session, payload: dict, email: str, is_allowlisted: bool) -> CurrentUser:
-    # FastAPI never sees the sign-in itself, so the first request after it creates the app_users row.
-    # get_db is cached per request, so this is the same session the route gets
-    user_id = UUID(payload["sub"])
-    app_user = get_or_create_app_user(db, user_id, email)
-
+# the end of both sign-in checks: the Suspended refusal, then who the person is as routes see them. Both checks end
+# here, so they can't drift apart on either. app_user is their app_users row, or None when get_invitee finds none
+# yet. Being Suspended or an Admin is set on that row, so someone without one is neither
+def signed_in_user(payload: dict, email: str, is_allowlisted: bool, app_user: AppUser | None) -> CurrentUser:
     # checked here, before any route runs, so no route can forget it (ADR 0007)
-    if app_user.is_suspended:
+    if app_user is not None and app_user.is_suspended:
         raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "account_suspended", "message": "Account suspended"})
 
     return CurrentUser(
-        id=user_id,
+        id=UUID(payload["sub"]),
         email=email,
         full_name=full_name_from(payload),
-        is_admin=app_user.is_admin,
-        is_suspended=app_user.is_suspended,
+        is_admin=app_user is not None and app_user.is_admin,
+        # never true here, since a Suspended person was turned away above
+        is_suspended=False,
         is_allowlisted=is_allowlisted,
     )
 
@@ -95,11 +95,15 @@ def get_current_user(creds: HTTPAuthorizationCredentials = Depends(bearer), db: 
     if not is_allowlisted:
         raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "not_on_allowlist", "message": "Not authorized"})
 
-    return signed_in_user(db, payload, email, is_allowlisted)
+    # FastAPI never sees the sign-in itself, so the first request after it creates the app_users row.
+    # get_db is cached per request, so this is the same session the route gets
+    app_user = get_or_create_app_user(db, UUID(payload["sub"]), email)
 
-# the sign-in check for POST /invitations/accept, and nothing else: get_current_user without the Allowlist. An
-# Invitation is how someone who isn't a Member becomes a Delegate (ADR 0007), so the invitee might not be on it.
-# Any other route that signed people in here would let in everyone the Allowlist keeps out
+    return signed_in_user(payload, email, is_allowlisted, app_user)
+
+# the sign-in check for POST /invitations/accept, and nothing else: get_current_user without the Allowlist, and it
+# saves nothing. An Invitation is how someone who isn't a Member becomes a Delegate (ADR 0007), so the invitee might
+# not be on it. Any other route that signed people in here would let in everyone the Allowlist keeps out
 def get_invitee(creds: HTTPAuthorizationCredentials = Depends(bearer), db: Session = Depends(get_db)) -> CurrentUser:
     payload = verify_access_token(creds.credentials)
     email = email_from(payload)
@@ -109,5 +113,9 @@ def get_invitee(creds: HTTPAuthorizationCredentials = Depends(bearer), db: Sessi
     if not email:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token")
 
+    # only read here, never created: on a first sign-in, Accept creates the row in the same commit as the Delegation,
+    # so a refused Accept leaves nothing behind
+    app_user = get_app_user(db, UUID(payload["sub"]))
+
     # looked up only so CurrentUser says truthfully whether they're a Member. Nobody is turned away for it
-    return signed_in_user(db, payload, email, is_email_allowed(db, email))
+    return signed_in_user(payload, email, is_email_allowed(db, email), app_user)

@@ -12,6 +12,7 @@ from backend.app.models.app_user import AppUser
 from backend.app.models.delegation import Delegation
 from backend.app.models.invitation import Invitation
 from backend.app.schemas.invitations import InvitationAcceptResponse, InvitationCreate
+from backend.app.services.app_user import ensure_app_user
 from backend.app.services.audit_log import log_action
 from backend.app.services.email import send_invitation_email
 
@@ -221,9 +222,10 @@ def cancel_invitation(db: Session, invitation: Invitation, owner: CurrentUser) -
     return invitation
 
 
-# the signed-in invitee accepts the Invitation this token belongs to: it's marked accepted, their Delegation is created
-# and logged, and one commit saves all three (ADR 0007). Raises InvitationNotAcceptable, and then nothing is saved.
-# Returns the Owner's email and the Access Level, for the page that confirms it
+# the signed-in invitee accepts the Invitation this token belongs to: it's marked accepted, the invitee's app_users row
+# is created on a first sign-in, their Delegation is created and logged, and one commit saves it all (ADR 0007).
+# Raises InvitationNotAcceptable, and then nothing is saved. Returns the Owner's email and the Access Level, for the
+# page that confirms it
 def accept_invitation(db: Session, token: str, invitee: CurrentUser) -> InvitationAcceptResponse:
     # one UPDATE finds the Invitation and marks it accepted, but only if everything matches: the token, pending, not
     # expired, and the invitee's email. Postgres locks the row it updates. If a Resend, a Cancel or another Accept
@@ -254,6 +256,10 @@ def accept_invitation(db: Session, token: str, invitee: CurrentUser) -> Invitati
         raise InvitationNotAcceptable
     # read now, since the commit expires it
     owner_email = owner.email
+
+    # the invitee's app_users row, which the Delegation needs. Only now that the Invitation is known to be acceptable,
+    # and saved by the same commit, so a refused Accept leaves no row behind. Does nothing if they already have one
+    ensure_app_user(db, invitee.id, invitee.email)
 
     delegation = Delegation(
         owner_id=accepted.owner_id,
@@ -290,7 +296,8 @@ def accept_invitation(db: Session, token: str, invitee: CurrentUser) -> Invitati
         },
     )
 
-    # one commit saves the accepted Invitation, the Delegation and the log entry, so all three are saved or none is
+    # one commit saves the accepted Invitation, a first sign-in's app_users row, the Delegation and the log entry, so
+    # all of them are saved or none is
     db.commit()
 
     return InvitationAcceptResponse(owner_email=owner_email, access_level=accepted.access_level)
