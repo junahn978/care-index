@@ -1,0 +1,6 @@
+# the backend's own dependencies plus what the tests need. Install from the repo root:
+#   .venv/bin/pip install -r backend/requirements-dev.txt
+-r requirements.txt
+pytest==9.2.0
+# FastAPI's TestClient sends its requests through httpx
+httpx==0.28.1
