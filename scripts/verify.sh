@@ -18,11 +18,18 @@ cd "$ROOT" || exit 2
 # the main checkout, which holds .venv when this runs in a worktree
 MAIN_ROOT="$(cd "$(git rev-parse --path-format=absolute --git-common-dir)/.." && pwd)"
 
-# the tree a commit of everything here would have. Uses a copy of the index, so the real one is never touched.
-# Fails, rather than printing some other tree, when git can't add every file (one it can't read, say)
+# this run's scratch space: the index copy the hash uses, and each step's output. Made before anything else and
+# removed on any exit, Ctrl-C included, so an interrupted run leaves nothing behind
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/verify.XXXXXX")" && [ -d "$WORK" ] || {
+  echo "verify.sh: couldn't create a temporary directory" >&2
+  exit 2
+}
+trap 'rm -rf "$WORK"' EXIT
+
+# the tree a commit of everything here would have. Uses a copy of the index inside $WORK, so the real one is never
+# touched. Fails, rather than printing some other tree, when git can't add every file (one it can't read, say)
 working_tree_hash() {
-  local index status
-  index="$(mktemp -u "${TMPDIR:-/tmp}/verify-index.XXXXXX")"
+  local index="$WORK/index" status
   cp "$(git rev-parse --git-path index)" "$index" 2>/dev/null
   GIT_INDEX_FILE="$index" git add -A >/dev/null && GIT_INDEX_FILE="$index" git write-tree
   status=$?
@@ -37,8 +44,6 @@ if [ $? -ne 0 ] || [ -z "$TREE" ]; then
 fi
 LOG_DIR="$ROOT/.claude/verification"
 LOG="$LOG_DIR/$TREE.log"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/verify.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$LOG_DIR"
 
 STARTED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

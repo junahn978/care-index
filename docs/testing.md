@@ -25,11 +25,11 @@ Everything, the way you would before opening a PR, from anywhere in the repo or 
 scripts/verify.sh
 ```
 
-It runs every check below, even after one fails, and writes the outcome to `.claude/verification/<tree>.log`. `<tree>` is the hash of the working tree's content, which equals `git rev-parse HEAD^{tree}` once exactly that content is committed, so a log can be matched to the commit a PR contains. It exits 1 if any check failed.
+It runs every check below, even after one fails, and writes the outcome to `.claude/verification/<tree>.log`. `<tree>` is the hash of the working tree's content, which equals `git rev-parse HEAD^{tree}` once exactly that content is committed, so a log can be matched to the commit a PR contains. It exits 1 if any check failed, and 2, without writing a log, if it couldn't start: when it can't make its temporary directory or hash the working tree.
 
 | Step | What it runs |
 |---|---|
-| python deps | `scripts/check_python_pins.py`: fails if the `.venv` (shared by every worktree) doesn't hold the versions `backend/requirements-dev.txt` pins |
+| python deps | `scripts/check_python_pins.py`: fails if a line of `backend/requirements-dev.txt`, or of the `requirements.txt` it includes, isn't blank, a comment, `-r <file>` or an exact `name==version` pin, or if the `.venv` (shared by every worktree) doesn't hold the pinned versions |
 | backend tests | `pytest`: sign-in, Doctor Card privacy, Invitations, migrations |
 | frontend install | `npm ci`, only when `package-lock.json` is newer than the last install, as in a new worktree or after a pull that changed it |
 | frontend lint | `npm run lint` |
