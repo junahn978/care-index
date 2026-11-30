@@ -30,7 +30,7 @@ It runs every check below, even after one fails, and writes the outcome to `.cla
 | Step | What it runs |
 |---|---|
 | python deps | `scripts/check_python_pins.py`: fails if a line of `backend/requirements-dev.txt`, or of the `requirements.txt` it includes, isn't blank, a comment, `-r <file>` or an exact `name==version` pin, or if the `.venv` (shared by every worktree) doesn't hold the pinned versions |
-| backend tests | `pytest`: sign-in, Doctor Card privacy, Invitations and their email, migrations |
+| backend tests | `pytest`: sign-in, Doctor Card privacy, Invitations and their email, migrations, and whether the models match them (`alembic check`) |
 | frontend install | `npm ci`, only when `package-lock.json` is newer than the last install, as in a new worktree or after a pull that changed it |
 | frontend lint | `npm run lint` |
 | frontend build | `npm run build`, with placeholder `NEXT_PUBLIC_*` values when there's no `frontend/.env.local` |
