@@ -68,6 +68,21 @@ def test_nobody_can_invite_themselves(client, alice, sent_emails):
     assert sent_emails == []
 
 
+def test_inviting_someone_who_is_already_your_delegate_is_refused(client, db, alice, bob, carol, sent_emails):
+    invite(client, alice)
+    assert accept(client, carol, sent_emails[0].token).status_code == 200
+
+    # even at another Access Level
+    again = invite(client, alice, access_level="full_access")
+
+    assert again.status_code == 409
+    assert again.json()["detail"]["code"] == "already_a_delegate"
+    assert len(sent_emails) == 1
+    assert len(db.scalars(select(Invitation)).all()) == 1
+    # being alice's Delegate doesn't stop anyone else inviting them
+    assert invite(client, bob).status_code == 201
+
+
 def test_when_the_email_fails_nothing_is_saved(client, db, alice, email_fails, audit_log):
     response = invite(client, alice)
 
@@ -108,6 +123,21 @@ def test_resend_emails_a_new_link_and_the_old_one_stops_working(client, alice, c
     assert first.token != second.token
     assert accept(client, carol, first.token).status_code == 404
     assert accept(client, carol, second.token).status_code == 200
+
+
+def test_a_resend_whose_email_fails_leaves_the_old_link_working(client, alice, carol, sent_emails, audit_log, request):
+    invitation = invite(client, alice).json()
+    [first] = sent_emails
+    # Resend refuses every email from here on
+    request.getfixturevalue("email_fails")
+
+    response = client.post(f"/invitations/{invitation['id']}/resend", headers=alice.headers)
+
+    assert response.status_code == 502
+    assert response.json()["detail"]["code"] == "email_not_sent"
+    # the new token and its log entry were rolled back, so the old link is still the one that works
+    assert [entry.action for entry in audit_log()] == ["send_invitation"]
+    assert accept(client, carol, first.token).status_code == 200
 
 
 # --- Accept ---------------------------------------------------------------------------------------------------------
@@ -196,3 +226,15 @@ def test_a_suspended_owners_invitation_cant_be_accepted(client, db, alice, carol
 
     assert response.status_code == 404
     assert stored(db, invitation["id"]).status == "pending"
+
+
+def test_a_suspended_invitee_is_refused_and_nothing_is_saved(client, db, alice, make_person, sent_emails):
+    erin = make_person("erin@example.com", member=False, suspended=True)
+    invitation = invite(client, alice, erin.email).json()
+
+    response = accept(client, erin, sent_emails[0].token)
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "account_suspended"
+    assert stored(db, invitation["id"]).status == "pending"
+    assert db.scalars(select(Delegation)).all() == []
