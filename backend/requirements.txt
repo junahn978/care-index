@@ -1,0 +1,14 @@
+# what the backend imports, pinned to the versions it runs on. Install from the repo root:
+#   .venv/bin/pip install -r backend/requirements.txt
+fastapi==0.141.1
+uvicorn[standard]==0.53.0
+SQLAlchemy==2.0.54
+psycopg2-binary==2.9.13
+alembic==1.20.0
+python-dotenv==1.2.3
+# [crypto] pulls in cryptography, which ES256 (Supabase's signing algorithm) needs
+PyJWT[crypto]==2.15.1
+resend==2.55.0
+pydantic==2.13.5
+# for EmailStr in the Invitation schema
+email-validator==2.3.0
