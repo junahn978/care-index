@@ -51,7 +51,7 @@ from alembic.config import Config  # noqa: E402
 from alembic.script import ScriptDirectory  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from resend.exceptions import ResendError  # noqa: E402
-from sqlalchemy import insert, select  # noqa: E402
+from sqlalchemy import select  # noqa: E402
 
 from backend.app import auth  # noqa: E402
 from backend.app.auth import CurrentUser  # noqa: E402
@@ -142,6 +142,12 @@ def migrated_database():
 @pytest.fixture(scope="session")
 def migration_scripts() -> ScriptDirectory:
     return ScriptDirectory.from_config(alembic_config())
+
+
+# Alembic's settings for the test database, for running its commands the way you would from a terminal
+@pytest.fixture(scope="session")
+def alembic_settings() -> Config:
+    return alembic_config()
 
 
 # one connection per test, inside a transaction that's rolled back at the end
@@ -264,9 +270,7 @@ def make_person(db):
         if member:
             db.add(AllowedEmail(email=email))
         if signed_in_before or admin or suspended:
-            # a plain INSERT, as ensure_app_user does: adding an AppUser through the ORM makes SQLAlchemy look for
-            # auth.users among the models, and it's Supabase's table, not one of ours
-            db.execute(insert(AppUser).values(id=person.id, email=email, is_admin=admin, is_suspended=suspended))
+            db.add(AppUser(id=person.id, email=email, is_admin=admin, is_suspended=suspended))
         db.commit()
         return person
 
