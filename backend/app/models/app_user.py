@@ -3,6 +3,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Uuid, func,
 from datetime import datetime
 import uuid
 from backend.app.models.base import Base
+from backend.app.models.auth_user import auth_users
 
 class AppUser(Base):
     __tablename__ = "app_users"
@@ -16,7 +17,7 @@ class AppUser(Base):
     # Deleting the Supabase sign-in record deletes this row with it.
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid,
-        ForeignKey("auth.users.id", ondelete="CASCADE"),
+        ForeignKey(auth_users.c.id, ondelete="CASCADE"),
         primary_key=True
     )
     email: Mapped[str] = mapped_column(String(254), nullable=False)
