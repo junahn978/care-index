@@ -10,7 +10,8 @@
 # Exits 0 when every check passed, 1 when any failed, 2 when it couldn't start. Every check runs even after one fails.
 #
 # Needs the local test database (see docs/testing.md): brew services start postgresql@17
-# Written for macOS's bash 3.2, so no associative arrays or mapfile.
+# Written for macOS's bash 3.2, so no associative arrays or mapfile. CI (.github/workflows/ci.yml) runs it on Ubuntu, so
+# it also sticks to options that GNU tools and macOS's share.
 set -o pipefail
 
 ROOT="$(git rev-parse --show-toplevel)" || exit 2
