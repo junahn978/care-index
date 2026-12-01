@@ -43,6 +43,12 @@ Only the backend tests, from the repo root (a few seconds):
 .venv/bin/python -m pytest
 ```
 
+## CI
+
+`.github/workflows/ci.yml` runs the same `scripts/verify.sh` on every pull request and every push to `main`. It runs on Ubuntu, with a Postgres 17 container in place of Homebrew's, and needs no secrets: `conftest.py` fills in placeholder Supabase, Resend and frontend settings, and verify.sh fills in placeholder `NEXT_PUBLIC_*` values for the build. Because CI runs verify.sh on Ubuntu, a change to it has to work with GNU tools as well as macOS's.
+
+When verify.sh fails in CI, the job's last step prints its log, which has each failing check's full output.
+
 ## How the backend tests work
 
 - **Database.** Each run drops the schemas, adds a one-table stand-in for Supabase's `auth.users`, and runs every migration, so tests always use the schema the migrations build. Each test runs in one transaction that's rolled back at the end. The routes still commit as usual, since each commit only releases a savepoint. Runs from different worktrees take turns on the database, and a run gives up after waiting 5 minutes.
